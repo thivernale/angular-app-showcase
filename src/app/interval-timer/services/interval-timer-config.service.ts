@@ -17,6 +17,7 @@ import {
   cloudOpenFolderKey,
   cloudPresetsKey,
   legacyCloudKeys,
+  cloudCopiedKey,
   cloudPendingKey,
   LOCAL_FOLDERS_KEY,
   LOCAL_OPEN_FOLDER_KEY,
@@ -90,10 +91,8 @@ export class IntervalTimerConfigService {
   private readonly statusSignal = signal<CloudStatus>(this.cloud.connected() ? 'syncing' : 'local');
   readonly cloudStatus = this.statusSignal.asReadonly();
 
-  /** Anonymous presets on this device that can be copied into the connected profile. */
-  private readonly localPresetCountSignal = signal(
-    this.cloud.connected() ? this.readList(LOCAL_PRESETS_KEY).length : 0,
-  );
+  /** Anonymous presets on this device that can be copied into the connected profile and were not copied yet. */
+  private readonly localPresetCountSignal = signal(this.countUncopied(this.cloud.profile()));
   readonly localPresetCount = this.localPresetCountSignal.asReadonly();
 
   /** Serializes API work so queued changes are sent once and in order. */
@@ -246,7 +245,7 @@ export class IntervalTimerConfigService {
     const { profile } = identity;
     this.cloud.setConnection(trimmed, identity);
     removeLegacyKeys(profile);
-    this.localPresetCountSignal.set(this.readList(LOCAL_PRESETS_KEY).length);
+    this.localPresetCountSignal.set(this.countUncopied(profile));
     this.switchStorage();
     this.alertService.showAlert({ type: 'success', text: `Connected to cloud profile "${profile}".` });
 
@@ -307,6 +306,12 @@ export class IntervalTimerConfigService {
       return;
     }
     const local = this.readLibrary({ presets: LOCAL_PRESETS_KEY, folders: LOCAL_FOLDERS_KEY, openFolder: '' });
+    const copied = new Set(this.readCopied(profile));
+    const toCopy = local.presets.filter(c => !copied.has(c.id));
+    if (toCopy.length === 0) {
+      this.localPresetCountSignal.set(0);
+      return;
+    }
     const folders = [...this.library().folders];
     const newFolders: IntervalTimerFolder[] = [];
     const targetIds = new Map<string, string>([[DEFAULT_FOLDER_ID, DEFAULT_FOLDER_ID]]);
@@ -332,7 +337,7 @@ export class IntervalTimerConfigService {
     };
 
     const presets = [...this.configs()];
-    const copies = local.presets.map(config => {
+    const copies = toCopy.map(config => {
       const folderId = targetFolder(config.folderId);
       const taken = presets.filter(c => c.folderId === folderId).map(c => c.name);
       const copy = { ...config, id: newId(), folderId, name: uniqueName(config.name, taken) };
@@ -344,6 +349,10 @@ export class IntervalTimerConfigService {
       return;
     }
     this.library.set({ folders, presets });
+    // Ids of local presets since deleted are dropped, so the list does not grow forever.
+    const localIds = new Set(local.presets.map(c => c.id));
+    const copiedIds = [...copied, ...toCopy.map(c => c.id)].filter(id => localIds.has(id));
+    this.writeStorage(cloudCopiedKey(profile), JSON.stringify(copiedIds));
     this.localPresetCountSignal.set(0);
     for (const folder of newFolders) {
       this.enqueue(profile, { type: 'putFolder', folder });
@@ -523,6 +532,19 @@ export class IntervalTimerConfigService {
 
   private readList(key: string): IntervalTimerConfig[] {
     return readJsonArray<IntervalTimerConfig>(key);
+  }
+
+  private readCopied(profile: string): string[] {
+    return readJsonArray<string>(cloudCopiedKey(profile));
+  }
+
+  /** Number of anonymous presets not yet copied into the profile; 0 in anonymous mode. */
+  private countUncopied(profile: string | null): number {
+    if (!profile) {
+      return 0;
+    }
+    const copied = new Set(this.readCopied(profile));
+    return this.readList(LOCAL_PRESETS_KEY).filter(c => !copied.has(c.id)).length;
   }
 
   private readPending(profile: string): PendingOp[] {
