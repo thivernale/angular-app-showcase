@@ -53,7 +53,7 @@ Resources:
     Properties:
       FunctionName: !Sub ${AWS::StackName}-presets
       Handler: handler.handler
-      Runtime: nodejs22.x
+      Runtime: nodejs26.x
       Architectures: [ arm64 ]
       MemorySize: 128
       Timeout: 5
