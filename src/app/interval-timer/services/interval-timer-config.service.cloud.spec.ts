@@ -8,6 +8,7 @@ import {
   CLOUD_KEY_KEY,
   CLOUD_LABEL_KEY,
   CLOUD_PROFILE_KEY,
+  cloudCopiedKey,
   cloudFoldersKey,
   cloudOpenFolderKey,
   cloudPendingKey,
@@ -461,6 +462,50 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
     await imported;
 
     expect(service.folders().map(f => f.name)).toEqual(['My workouts', 'Cardio', 'kb']);
+  });
+
+  it('offers only presets not yet copied after reconnecting', async () => {
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata]));
+    const service = createService();
+    await connect(service);
+    const imported = service.importLocalPresets();
+    (await expectRequest('PUT', '/presets')).flush({});
+    await imported;
+    service.disconnect();
+
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata, emom]));
+    await connect(service);
+    expect(service.localPresetCount()).toBe(1);
+
+    const again = service.importLocalPresets();
+    const put = await expectRequest('PUT', '/presets');
+    expect(put.request.body).toEqual({ ...emom, id: expect.any(String) });
+    put.flush({});
+    await again;
+    expect(service.localPresetCount()).toBe(0);
+  });
+
+  it('remembers copied presets across a reload', async () => {
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata, emom]));
+    localStorage.setItem(cloudCopiedKey('me'), JSON.stringify(['tabata']));
+    storeConnection('me');
+    const service = createService();
+    (await expectRequest('GET', '/library')).flush(libraryBody({}));
+    await vi.waitFor(() => expect(service.cloudStatus()).toBe('synced'));
+
+    expect(service.localPresetCount()).toBe(1);
+  });
+
+  it('does nothing when every local preset was already copied', async () => {
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata]));
+    localStorage.setItem(cloudCopiedKey('me'), JSON.stringify(['tabata']));
+    const service = createService();
+    await connect(service);
+    expect(service.localPresetCount()).toBe(0);
+
+    await service.importLocalPresets();
+
+    expect(service.configs()).toEqual([]);
   });
 });
 

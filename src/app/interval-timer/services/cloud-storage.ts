@@ -27,6 +27,8 @@ export const cloudPresetsKey = (profile: string) => `interval-timer-cloud-v2:${p
 export const cloudFoldersKey = (profile: string) => `interval-timer-cloud-v2-folders:${profile}`;
 /** Changes made while the API was unreachable, replayed in order. */
 export const cloudPendingKey = (profile: string) => `interval-timer-cloud-v2-pending:${profile}`;
+/** Ids of the anonymous presets already copied into a profile, so they are not offered again. */
+export const cloudCopiedKey = (profile: string) => `interval-timer-cloud-v2-copied:${profile}`;
 /** Folder last opened for a profile on this device. */
 export const cloudOpenFolderKey = (profile: string) => `interval-timer-open-folder:${profile}`;
 /** Keys of the version without folders, removed when found. */
