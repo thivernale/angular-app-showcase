@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { SidebarComponent } from './sidebar.component';
+import { buildVersion, SidebarComponent } from './sidebar.component';
 
 describe('SidebarComponent', () => {
   let component: SidebarComponent;
@@ -43,5 +43,25 @@ describe('SidebarComponent', () => {
     fixture.componentRef.setInput('isSidebarCollapsed', true);
     component.toggleSidebar();
     expect(emitSpy).toHaveBeenCalledWith(false);
+  });
+
+  it('should show "dev" as the version of a local build', () => {
+    const version = fixture.nativeElement.querySelector('[data-testid="app-version"]');
+    expect(version.textContent.trim()).toBe('dev');
+    expect(version.querySelector('a')).toBeNull();
+  });
+});
+
+describe('buildVersion', () => {
+  it('should show the short commit and date of a deployed build', () => {
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    expect(
+      buildVersion({ buildCommit: sha, buildCommitUrl: `https://example.com/commit/${sha}`, buildDate: '2026-12-09' }),
+    ).toEqual({
+      label: '0123456',
+      date: '2026-12-09',
+      commitUrl: `https://example.com/commit/${sha}`,
+      title: `Version ${sha}, built 2026-12-09`,
+    });
   });
 });

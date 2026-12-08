@@ -57,5 +57,15 @@
           }
         </a>
     }
+    <li class="sidenav-version" data-testid="app-version">
+      @if (version.commitUrl) {
+        <a [href]="version.commitUrl" [title]="version.title" rel="noopener" target="_blank">{{ version.label }}</a>
+      } @else {
+        <span [title]="version.title">{{ version.label }}</span>
+      }
+      @if (!isSidebarCollapsed() && version.date) {
+        <span class="ms-2">{{ version.date }}</span>
+      }
+    </li>
   </ul>
 </aside>

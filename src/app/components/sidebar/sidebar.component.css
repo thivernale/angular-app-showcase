@@ -107,3 +107,22 @@
 .active .sidenav-link-text {
   color: #000;
 }
+
+.sidenav-nav .sidenav-version {
+  margin-top: auto;
+  width: 100%;
+  text-align: center;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  color: var(--bs-gray-300);
+  cursor: default;
+}
+
+.sidenav-version a {
+  color: inherit;
+  font-family: var(--bs-font-monospace);
+}
+
+.sidenav-version span:first-child {
+  font-family: var(--bs-font-monospace);
+}

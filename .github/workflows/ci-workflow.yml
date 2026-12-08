@@ -181,6 +181,22 @@ jobs:
           sed -i "s#intervalTimerApiUrl: '[^']*'#intervalTimerApiUrl: '$API_URL'#" "$FILE"
           grep -qF "intervalTimerApiUrl: '$API_URL'" "$FILE" || { echo "::error::Could not set intervalTimerApiUrl in $FILE"; exit 1; }
 
+      # Shown at the bottom of the sidebar, so the deployed version can be told at a glance.
+      - name: Set the build version
+        env:
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          FILE=src/environments/environment.ts
+          DATE=$(date -u +%Y-%m-%d)
+          sed -i \
+            -e "s#buildCommit: '[^']*'#buildCommit: '$GITHUB_SHA'#" \
+            -e "s#buildCommitUrl: '[^']*'#buildCommitUrl: '$COMMIT_URL'#" \
+            -e "s#buildDate: '[^']*'#buildDate: '$DATE'#" \
+            "$FILE"
+          for VALUE in "buildCommit: '$GITHUB_SHA'" "buildCommitUrl: '$COMMIT_URL'" "buildDate: '$DATE'"; do
+            grep -qF "$VALUE" "$FILE" || { echo "::error::Could not set $VALUE in $FILE"; exit 1; }
+          done
+
       - name: Build
         run: npm run build
 
