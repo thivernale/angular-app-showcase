@@ -48,8 +48,7 @@ const DEFAULT_SETTINGS: Readonly<{
   template: `
     @let active = isTimerActive();
     @let started = sessionActive();
-    <div class="d-flex flex-column gap-4 mx-auto" style="max-width: 1000px;">
-      <!-- Display: title + counter on the left, current exercise prominently top-right -->
+    <div class="d-flex flex-column gap-4 mx-auto" [style.max-width.px]="started ? 1250 : 1000">
       <div class="d-flex flex-column flex-lg-row gap-4 align-items-center align-items-lg-start">
         <div id="timer-display" class="d-flex flex-column align-items-center w-100 flex-lg-fill">
           <h2 id="timer-title" class="fs-1 text-center">{{ title() }}</h2>
@@ -79,7 +78,6 @@ const DEFAULT_SETTINGS: Readonly<{
             </div>
           }
         </div>
-        <!-- Rendered only when it has content, so the countdown centres on the page otherwise -->
         @if (currentExercise() || (started && videoId())) {
           <div
             id="side-panel"
@@ -88,13 +86,14 @@ const DEFAULT_SETTINGS: Readonly<{
             @if (currentExercise(); as exercise) {
               <div
                 id="exercise-line"
-                class="fs-2 fw-normal text-secondary text-center text-lg-end px-4 py-3 bg-secondary-subtle border border-secondary-subtle rounded-3 shadow-sm"
+                class="fw-normal text-secondary text-center text-lg-end px-4 py-3 bg-secondary-subtle border border-secondary-subtle rounded-3 shadow-sm"
+                [ngClass]="started ? 'fs-1' : 'fs-2'"
               >
                 {{ exercise }}
               </div>
             }
             @if (started && videoId(); as id) {
-              <div id="video-panel" class="w-100" style="max-width: 480px; aspect-ratio: 16 / 9;">
+              <div id="video-panel" class="w-100" style="max-width: 600px; aspect-ratio: 16 / 9;">
                 <div #videoPlayerContainer class="w-100 h-100"></div>
               </div>
             }
@@ -102,8 +101,6 @@ const DEFAULT_SETTINGS: Readonly<{
         }
       </div>
 
-      <!-- Configuration: settings + saved configs on the left, exercise list on the right.
-           Hidden while a session runs; the session controls then sit under the countdown. -->
       @if (!started) {
         <div class="d-flex flex-column flex-lg-row gap-4 justify-content-center align-items-start">
           <div class="d-flex flex-column flex-wrap gap-4 justify-content-center align-items-center">
@@ -352,8 +349,6 @@ const DEFAULT_SETTINGS: Readonly<{
         </div>
       }
 
-      <!-- Sound toggle + Start/Stop + Pause/Reset: under the countdown while running,
-           in the settings row otherwise. -->
       <ng-template #sessionControls>
         <label
           class="d-flex gap-2 align-items-center px-2 text-nowrap"
