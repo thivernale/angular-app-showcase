@@ -26,7 +26,7 @@ Node 25+ defines a native `globalThis.localStorage` that is `undefined` without 
 
 ### Docker
 
-`Dockerfile` uses `mcr.microsoft.com/playwright:v1.58.2-noble` as the base image — Chromium is pre-installed, so no browser download happens during the build. The image version is pinned to match the `playwright` package version in `package.json` to avoid browser binary revision mismatches.
+`Dockerfile` uses `mcr.microsoft.com/playwright:v<version>-noble` as the base image — Chromium is pre-installed, so no browser download happens during the build. The image tag must match the `playwright` version in `package.json` to avoid browser binary revision mismatches; `renovate.json` groups both into one update.
 
 `npm run test:docker` builds the image (Docker layer cache makes subsequent builds fast) then runs `test:ci` inside the container.
 

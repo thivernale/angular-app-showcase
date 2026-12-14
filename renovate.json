@@ -43,6 +43,15 @@
         "typescript"
       ],
       "allowedVersions": "<7"
+    },
+    {
+      "description": "The Docker base image ships the browsers for the playwright npm package; both must have the same version.",
+      "matchPackageNames": [
+        "playwright",
+        "mcr.microsoft.com/playwright"
+      ],
+      "groupName": "Playwright",
+      "groupSlug": "playwright"
     }
   ]
 }
