@@ -6,6 +6,8 @@ on:
 
 jobs:
   claude-review:
+    # Renovate PRs are reviewed once; pushes (rebases, updates) to them do not trigger a new review
+    if: github.event.action != 'synchronize' || github.event.pull_request.user.login != 'renovate[bot]'
     # Only run for PRs from specific authors
     #    if: |
     #      github.event.pull_request.user.login == 'developer1' ||
