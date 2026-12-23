@@ -108,6 +108,20 @@ describe('createYouTubePlayer', () => {
     });
   });
 
+  it('starts and loops from the given start time', async () => {
+    const playerPromise = createYouTubePlayer(document.createElement('div'), 'lhAEvAOPsiU', 148);
+    await Promise.resolve();
+    const player = FakePlayer.instances[0];
+    player.fireReady();
+    await playerPromise;
+
+    expect(player.config.playerVars.start).toBe(148);
+
+    player.fireStateChange(0); // ENDED
+
+    expect(player.seekTo).toHaveBeenCalledWith(148, true);
+  });
+
   it('resolves a handle only after the player fires onReady', async () => {
     const element = document.createElement('div');
     let resolved = false;
@@ -131,7 +145,7 @@ describe('createYouTubePlayer', () => {
     const element = document.createElement('div');
     const onReady = vi.fn();
 
-    const playerPromise = createYouTubePlayer(element, 'lhAEvAOPsiU', onReady);
+    const playerPromise = createYouTubePlayer(element, 'lhAEvAOPsiU', 0, onReady);
     await Promise.resolve();
     FakePlayer.instances[0].fireReady();
     await playerPromise;

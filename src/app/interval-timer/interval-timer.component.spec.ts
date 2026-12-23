@@ -542,8 +542,17 @@ describe('IntervalTimerComponent', () => {
       await Promise.resolve();
 
       expect(circleContainerQuery()).not.toBeNull();
-      expect(youtubePlayerService.create).toHaveBeenCalledWith(expect.anything(), 'lhAEvAOPsiU');
+      expect(youtubePlayerService.create).toHaveBeenCalledWith(expect.anything(), 'lhAEvAOPsiU', 0);
       expect(handle.play).toHaveBeenCalled();
+    });
+
+    it('starts the video from the timestamp in the URL', () => {
+      component.videoUrl.set('https://youtu.be/lhAEvAOPsiU?t=148');
+
+      start(2, 5, 0);
+      fixture.detectChanges();
+
+      expect(youtubePlayerService.create).toHaveBeenCalledWith(expect.anything(), 'lhAEvAOPsiU', 148);
     });
 
     it('destroys the player when the session stops', async () => {

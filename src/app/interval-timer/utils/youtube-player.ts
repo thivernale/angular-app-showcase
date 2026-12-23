@@ -26,6 +26,7 @@ interface YTPlayerConfig {
     mute: number;
     controls: number;
     rel: number;
+    start?: number;
   };
   events: {
     onReady: (event: YTPlayerEvent) => void;
@@ -71,6 +72,7 @@ export function loadYouTubeIframeApi(): Promise<void> {
 export async function createYouTubePlayer(
   element: HTMLElement,
   videoId: string,
+  startSeconds = 0,
   onReady?: () => void,
 ): Promise<YouTubePlayerHandle> {
   await loadYouTubeIframeApi();
@@ -83,6 +85,7 @@ export async function createYouTubePlayer(
         mute: 0,
         controls: 1,
         rel: 0,
+        ...(startSeconds > 0 && { start: startSeconds }),
       },
       events: {
         onReady: () => {
@@ -95,7 +98,7 @@ export async function createYouTubePlayer(
         },
         onStateChange: (event) => {
           if (event.data === window.YT!.PlayerState.ENDED) {
-            player.seekTo(0, true);
+            player.seekTo(startSeconds, true);
             player.playVideo();
           }
         },

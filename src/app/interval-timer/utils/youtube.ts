@@ -14,3 +14,14 @@ export function extractYouTubeVideoId(url: string): string | null {
   }
   return null;
 }
+
+/** Reads the `t` or `start` timestamp (`148`, `150s`, `1h2m3s`) in seconds; 0 when absent or invalid. */
+export function extractYouTubeStartSeconds(url: string): number {
+  const timestamp = url.match(/[?&](?:t|start)=([^&#]*)/)?.[1] ?? '';
+  const parts = timestamp.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!parts) {
+    return 0;
+  }
+  const [hours, minutes, seconds] = parts.slice(1).map((part) => Number(part ?? 0));
+  return hours * 3600 + minutes * 60 + seconds;
+}

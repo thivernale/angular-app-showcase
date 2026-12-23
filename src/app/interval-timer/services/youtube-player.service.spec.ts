@@ -43,12 +43,13 @@ describe('YouTubePlayerService', () => {
   it('creates a player targeting the given element and video id, resolving a handle once ready', async () => {
     const element = document.createElement('div');
 
-    const playerPromise = service.create(element, 'lhAEvAOPsiU');
+    const playerPromise = service.create(element, 'lhAEvAOPsiU', 148);
     await Promise.resolve();
     FakePlayer.instances[0].fireReady();
     const handle = await playerPromise;
 
     expect(FakePlayer.instances[0].config.videoId).toBe('lhAEvAOPsiU');
+    expect(FakePlayer.instances[0].config.playerVars.start).toBe(148);
 
     handle.play();
     expect(FakePlayer.instances[0].playVideo).toHaveBeenCalled();

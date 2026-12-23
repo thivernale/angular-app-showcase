@@ -19,7 +19,7 @@ import { DEFAULT_FOLDER_ID, PRESET_LIMITS } from './types/interval-timer-config.
 import { YouTubePlayerService } from './services/youtube-player.service';
 import { playBeep } from './utils/beep';
 import { newId } from './utils/library';
-import { extractYouTubeVideoId } from './utils/youtube';
+import { extractYouTubeStartSeconds, extractYouTubeVideoId } from './utils/youtube';
 import { YouTubePlayerHandle } from './utils/youtube-player';
 
 const DEFAULT_SETTINGS: Readonly<{
@@ -395,6 +395,7 @@ export class IntervalTimerComponent {
   description = model(DEFAULT_SETTINGS.description);
 
   protected readonly videoId = computed(() => extractYouTubeVideoId(this.videoUrl()));
+  private readonly videoStartSeconds = computed(() => extractYouTubeStartSeconds(this.videoUrl()));
   private readonly videoPlayerContainer =
     viewChild<ElementRef<HTMLDivElement>>('videoPlayerContainer');
   private readonly youtubePlayerService = inject(YouTubePlayerService);
@@ -808,6 +809,7 @@ export class IntervalTimerComponent {
   private readonly manageVideoPlayer = effect((onCleanup) => {
     const running = this.sessionActive();
     const id = this.videoId();
+    const startSeconds = this.videoStartSeconds();
     const container = this.videoPlayerContainer();
 
     // create() is async: if this effect is cleaned up (e.g. the session stops) before the
@@ -815,7 +817,7 @@ export class IntervalTimerComponent {
     let cancelled = false;
 
     if (running && id && container) {
-      this.youtubePlayerService.create(container.nativeElement, id).then((handle) => {
+      this.youtubePlayerService.create(container.nativeElement, id, startSeconds).then((handle) => {
         if (cancelled) {
           handle.destroy();
           return;

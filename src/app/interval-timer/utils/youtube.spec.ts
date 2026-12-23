@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractYouTubeVideoId } from './youtube';
+import { extractYouTubeStartSeconds, extractYouTubeVideoId } from './youtube';
 
 describe('extractYouTubeVideoId', () => {
   it('extracts the id from a standard watch URL', () => {
@@ -41,5 +41,30 @@ describe('extractYouTubeVideoId', () => {
 
   it('returns null for a malformed URL', () => {
     expect(extractYouTubeVideoId('not a url')).toBeNull();
+  });
+});
+
+describe('extractYouTubeStartSeconds', () => {
+  it.each([
+    ['https://youtu.be/lhAEvAOPsiU?t=148', 148],
+    ['https://www.youtube.com/watch?v=lhAEvAOPsiU&t=150s', 150],
+    ['https://www.youtube.com/watch?t=150s&v=lhAEvAOPsiU', 150],
+    ['https://youtu.be/lhAEvAOPsiU?si=abc123&t=148', 148],
+    ['https://www.youtube.com/watch?v=lhAEvAOPsiU&t=1h2m3s', 3723],
+    ['https://www.youtube.com/watch?v=lhAEvAOPsiU&t=2m', 120],
+    ['https://www.youtube.com/embed/lhAEvAOPsiU?start=90', 90],
+  ])('reads the timestamp from %s', (url, expected) => {
+    expect(extractYouTubeStartSeconds(url)).toBe(expected);
+  });
+
+  it.each([
+    'https://youtu.be/lhAEvAOPsiU',
+    'https://youtu.be/lhAEvAOPsiU?t=',
+    'https://youtu.be/lhAEvAOPsiU?t=abc',
+    'https://youtu.be/lhAEvAOPsiU?t=-5',
+    'not a url',
+    '',
+  ])('returns 0 when there is no valid timestamp in "%s"', (url) => {
+    expect(extractYouTubeStartSeconds(url)).toBe(0);
   });
 });
