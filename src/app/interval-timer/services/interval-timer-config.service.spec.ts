@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertService } from '../../components/alert/services/alert.service';
 import { IntervalTimerConfig } from '../types/interval-timer-config.interface';
+import { buildExport } from '../utils/library-transfer';
 import { IntervalTimerConfigService } from './interval-timer-config.service';
 
 const STORAGE_KEY = 'interval-timer-configs';
@@ -20,6 +21,16 @@ const sampleConfig: IntervalTimerConfig = {
 
 function preset(id: string, name: string, folderId = 'default'): IntervalTimerConfig {
   return { id, folderId, name, rounds: 1, work: 10, rest: 0, playSound: true };
+}
+
+const fileOf = (text: string, size = text.length) => ({ size, text: () => Promise.resolve(text) });
+
+function exportText(folder: string, presets: IntervalTimerConfig[]): string {
+  const result = buildExport(folder, presets, folder, new Date());
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.file.content;
 }
 
 function freshService(): IntervalTimerConfigService {
@@ -294,6 +305,143 @@ describe('IntervalTimerConfigService', () => {
       expect(service.openFolderConfigs().map(c => c.name)).toEqual(['Alpha', 'zebra']);
       service.openFolder(kb.id);
       expect(service.openFolderConfigs().map(c => c.name)).toEqual(['Swing']);
+    });
+  });
+
+  describe('export', () => {
+    const names = (content: string) => JSON.parse(content).presets.map((p: IntervalTimerConfig) => p.name);
+
+    it('exports one workout, named after it', () => {
+      service.save(preset('a', 'Alpha'));
+      service.save(preset('b', 'Beta'));
+
+      const file = service.exportPreset('b')!;
+
+      expect(names(file.content)).toEqual(['Beta']);
+      expect(JSON.parse(file.content).folder).toBe('My workouts');
+      expect(file.name).toMatch(/^interval-timer-Beta-.*\.json$/);
+    });
+
+    it('exports the open folder, named after it', () => {
+      const kb = service.createFolder('Kettlebell')!;
+      service.save(preset('a', 'Alpha'));
+      service.save(preset('b', 'Swing', kb.id));
+      service.save(preset('c', 'Clean', kb.id));
+      service.openFolder(kb.id);
+
+      const file = service.exportOpenFolder()!;
+
+      expect(names(file.content)).toEqual(['Clean', 'Swing']);
+      expect(JSON.parse(file.content).folder).toBe('Kettlebell');
+      expect(file.name).toMatch(/^interval-timer-Kettlebell-/);
+    });
+
+    it('exports nothing for an unknown workout or an empty folder', () => {
+      expect(service.exportPreset('gone')).toBeUndefined();
+      expect(service.exportOpenFolder()).toBeUndefined();
+    });
+
+    it('refuses a workout with invalid settings, with a message', () => {
+      service.save({ ...preset('a', 'Alpha'), rounds: null as unknown as number });
+      alertSpy.mockClear();
+
+      expect(service.exportPreset('a')).toBeUndefined();
+      expect(service.exportOpenFolder()).toBeUndefined();
+      expect(alertSpy).toHaveBeenCalledTimes(2);
+      expect(alertSpy).toHaveBeenCalledWith({
+        type: 'danger',
+        text: '"Alpha" has invalid settings. Correct and save it, then export again.',
+      });
+    });
+  });
+
+  describe('importFile()', () => {
+    const two = () => exportText('Legs', [preset('a', 'Alpha'), preset('b', 'Beta')]);
+
+    it('imports into a new folder and opens it', async () => {
+      expect(await service.importFile(fileOf(two()))).toBe(true);
+
+      const folder = service.folders().find(f => f.name === 'Legs')!;
+      expect(service.openFolderId()).toBe(folder.id);
+      expect(service.openFolderConfigs().map(c => c.name)).toEqual(['Alpha', 'Beta']);
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(service.configs());
+      expect(JSON.parse(localStorage.getItem(FOLDERS_KEY)!)).toEqual([folder]);
+      expect(alertSpy).toHaveBeenCalledExactlyOnceWith({ type: 'success', text: 'Imported 2 workouts into "Legs".' });
+    });
+
+    it('reports workouts that are already there', async () => {
+      await service.importFile(fileOf(exportText('Legs', [preset('a', 'Alpha')])));
+      alertSpy.mockClear();
+
+      expect(await service.importFile(fileOf(two()))).toBe(true);
+
+      expect(alertSpy).toHaveBeenCalledExactlyOnceWith({
+        type: 'success',
+        text: 'Imported 1 workout into "Legs", skipped 1 already there.',
+      });
+    });
+
+    it('adds nothing when the same file is imported again, but opens its folder', async () => {
+      await service.importFile(fileOf(two()));
+      const before = service.configs();
+      const legs = service.openFolderId();
+      service.openFolder('default');
+      alertSpy.mockClear();
+
+      expect(await service.importFile(fileOf(two()))).toBe(true);
+
+      expect(service.configs()).toEqual(before);
+      expect(service.openFolderId()).toBe(legs);
+      expect(alertSpy).toHaveBeenCalledExactlyOnceWith({
+        type: 'info',
+        text: 'Nothing new to import: "Legs" already has these workouts.',
+      });
+    });
+
+    it.each([
+      ['too large', { size: 10 * 1024 * 1024 + 1, text: () => Promise.resolve(two()) }, 'The file is larger than 10 MB.'],
+      ['unreadable', { size: 1, text: () => Promise.reject(new Error('gone')) }, 'The file could not be read.'],
+      ['not an export', fileOf('{'), 'This is not an interval timer export file.'],
+    ])('refuses a file that is %s', async (_, file, text) => {
+      expect(await service.importFile(file)).toBe(false);
+
+      expect(service.configs()).toEqual([]);
+      expect(alertSpy).toHaveBeenCalledExactlyOnceWith({ type: 'danger', text });
+    });
+
+    it('has no workout limit in browser-only storage', async () => {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(Array.from({ length: 200 }, (_, i) => preset(`p${i}`, `P${i}`))),
+      );
+      const full = freshService();
+
+      expect(await full.importFile(fileOf(two()))).toBe(true);
+      expect(full.configs()).toHaveLength(202);
+    });
+
+    it('changes nothing when browser storage is full', async () => {
+      service.createFolder('Core');
+      service.save(preset('x', 'Existing'));
+      const stored = [localStorage.getItem(STORAGE_KEY), localStorage.getItem(FOLDERS_KEY)];
+      const [configs, folders] = [service.configs(), service.folders()];
+      alertSpy.mockClear();
+      const setItem = Storage.prototype.setItem;
+      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+        if (key === STORAGE_KEY && value.includes('Alpha')) {
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        setItem.call(this, key, value);
+      });
+
+      const imported = await service.importFile(fileOf(two()));
+      spy.mockRestore();
+
+      expect(imported).toBe(false);
+      expect([localStorage.getItem(STORAGE_KEY), localStorage.getItem(FOLDERS_KEY)]).toEqual(stored);
+      expect(service.configs()).toEqual(configs);
+      expect(service.folders()).toEqual(folders);
+      expect(alertSpy).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'danger' }));
     });
   });
 });

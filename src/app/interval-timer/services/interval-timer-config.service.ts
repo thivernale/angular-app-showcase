@@ -8,9 +8,11 @@ import {
   IntervalTimerFolder,
   IntervalTimerLibrary,
   MAX_FOLDERS,
+  MAX_PRESETS,
   PRESET_LIMITS,
 } from '../types/interval-timer-config.interface';
 import { byName, newId, uniqueName, upgradePresets } from '../utils/library';
+import { buildExport, ExportFile, MAX_FILE_BYTES, Merge, mergeLibrary, parseExport } from '../utils/library-transfer';
 import { CloudConnectionService, CloudIdentity } from './cloud-connection.service';
 import {
   cloudFoldersKey,
@@ -54,6 +56,11 @@ interface StorageKeys {
 /** API responses that will never succeed on retry; the change is dropped instead of retried forever. */
 const REJECTED_STATUSES = [400, 404, 409, 413];
 
+const STORAGE_FULL =
+  "This browser's storage is full, so the change could not be saved. Delete unused presets and try again.";
+
+type StorageEntry = [key: string, value: string];
+
 const DEFAULT_FOLDER: IntervalTimerFolder = { id: DEFAULT_FOLDER_ID, name: DEFAULT_FOLDER_NAME };
 
 @Injectable({
@@ -90,6 +97,8 @@ export class IntervalTimerConfigService {
 
   private readonly statusSignal = signal<CloudStatus>(this.cloud.connected() ? 'syncing' : 'local');
   readonly cloudStatus = this.statusSignal.asReadonly();
+  /** Connecting or syncing: the list may be incomplete, so nothing can be merged into it. */
+  readonly busy = computed(() => ['connecting', 'syncing'].includes(this.statusSignal()));
 
   /** Anonymous presets on this device that can be copied into the connected profile and were not copied yet. */
   private readonly localPresetCountSignal = signal(this.countUncopied(this.cloud.profile()));
@@ -297,8 +306,8 @@ export class IntervalTimerConfigService {
   }
 
   /**
-   * Copies the anonymous presets into the connected profile with new ids. Their folders are matched to the
-   * profile's folders by name, or created; a name clash within the target folder gets a " (n)" suffix.
+   * Copies the anonymous presets into the connected profile with new ids, keeping their folders. Presets the profile
+   * already has are skipped; nothing is copied when the profile cannot hold them all.
    */
   async importLocalPresets(): Promise<void> {
     const profile = this.cloud.profile();
@@ -312,60 +321,141 @@ export class IntervalTimerConfigService {
       this.localPresetCountSignal.set(0);
       return;
     }
-    const folders = [...this.library().folders];
-    const newFolders: IntervalTimerFolder[] = [];
-    const targetIds = new Map<string, string>([[DEFAULT_FOLDER_ID, DEFAULT_FOLDER_ID]]);
-    const targetFolder = (localId: string): string => {
-      let target = targetIds.get(localId);
-      if (target === undefined) {
-        const name = local.folders.find(f => f.id === localId)?.name;
-        const match = name === undefined ? undefined : folders.find(f => f.name.toLowerCase() === name.toLowerCase());
-        if (match) {
-          target = match.id;
-        } else if (name === undefined || folders.length >= MAX_FOLDERS) {
-          // A preset whose folder is missing, or one folder too many: it lands in the default folder.
-          target = DEFAULT_FOLDER_ID;
-        } else {
-          const folder = { id: newId(), name };
-          folders.push(folder);
-          newFolders.push(folder);
-          target = folder.id;
-        }
-        targetIds.set(localId, target);
-      }
-      return target;
-    };
-
-    const presets = [...this.configs()];
-    const copies = toCopy.map(config => {
-      const folderId = targetFolder(config.folderId);
-      const taken = presets.filter(c => c.folderId === folderId).map(c => c.name);
-      const copy = { ...config, id: newId(), folderId, name: uniqueName(config.name, taken) };
-      presets.push(copy);
-      return copy;
-    });
-
-    if (!this.persistFolders(folders) || !this.persistPresets(presets)) {
+    const merge = this.merge({ folders: local.folders, presets: toCopy });
+    // Every local preset is now in the profile. Ids of presets since deleted are left out, so the list stays short.
+    const copiedIds = JSON.stringify(local.presets.map(c => c.id));
+    if (!merge || !this.applyMerge(merge, [[cloudCopiedKey(profile), copiedIds]])) {
       return;
     }
-    this.library.set({ folders, presets });
-    // Ids of local presets since deleted are dropped, so the list does not grow forever.
-    const localIds = new Set(local.presets.map(c => c.id));
-    const copiedIds = [...copied, ...toCopy.map(c => c.id)].filter(id => localIds.has(id));
-    this.writeStorage(cloudCopiedKey(profile), JSON.stringify(copiedIds));
     this.localPresetCountSignal.set(0);
-    for (const folder of newFolders) {
-      this.enqueue(profile, { type: 'putFolder', folder });
-    }
-    for (const config of copies) {
-      this.enqueue(profile, { type: 'put', config });
+    const count = merge.added.length;
+    if (count === 0) {
+      this.alertService.showAlert({
+        type: 'info',
+        text: `Nothing new to copy: profile "${profile}" already has these presets.`,
+      });
+      return;
     }
     this.alertService.showAlert({
       type: 'success',
-      text: `Copied ${copies.length} preset${copies.length === 1 ? '' : 's'} to profile "${profile}".`,
+      text: `Copied ${count} preset${count === 1 ? '' : 's'} to profile "${profile}"${skippedNote(merge)}.`,
     });
 
     await this.pushPending(profile);
+  }
+
+  /** A file with one workout as last saved; undefined (with a message) when its settings are invalid. */
+  exportPreset(id: string): ExportFile | undefined {
+    const preset = this.load(id);
+    return preset && this.export([preset], preset.folderId, preset.name);
+  }
+
+  /** A file with the open folder's workouts; undefined when it is empty or (with a message) one is invalid. */
+  exportOpenFolder(): ExportFile | undefined {
+    const presets = this.openFolderConfigs();
+    const folderId = this.openFolderId();
+    return presets.length > 0 ? this.export(presets, folderId, this.folderName(folderId)) : undefined;
+  }
+
+  /**
+   * Adds an exported file's workouts to the folder of the same name, created if missing, and opens it. Existing
+   * workouts never change. True when the file was imported or held nothing new; otherwise a message says why not.
+   */
+  async importFile(file: Pick<File, 'size' | 'text'>): Promise<boolean> {
+    if (file.size > MAX_FILE_BYTES) {
+      return this.refuse(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      return this.refuse('The file could not be read.');
+    }
+    const parsed = parseExport(text);
+    if (!parsed.ok) {
+      return this.refuse(parsed.error);
+    }
+    const merge = this.merge(parsed.library);
+    if (!merge || !this.applyMerge(merge)) {
+      return false;
+    }
+
+    const folderId = merge.folderIds.get(parsed.library.presets[0].folderId) ?? DEFAULT_FOLDER_ID;
+    this.openFolder(folderId);
+    const folder = `"${this.folderName(folderId)}"`;
+    const count = merge.added.length;
+    if (count === 0) {
+      this.alertService.showAlert({
+        type: 'info',
+        text: `Nothing new to import: ${folder} already has these workouts.`,
+      });
+      return true;
+    }
+    this.alertService.showAlert({
+      type: 'success',
+      text: `Imported ${count} workout${count === 1 ? '' : 's'} into ${folder}${skippedNote(merge)}.`,
+    });
+    const profile = this.cloud.profile();
+    if (profile) {
+      void this.pushPending(profile);
+    }
+    return true;
+  }
+
+  private export(presets: IntervalTimerConfig[], folderId: string, label: string): ExportFile | undefined {
+    const result = buildExport(this.folderName(folderId), presets, label, new Date());
+    if (!result.ok) {
+      this.refuse(result.error);
+      return undefined;
+    }
+    return result.file;
+  }
+
+  private folderName(id: string): string {
+    return this.folders().find(f => f.id === id)?.name ?? DEFAULT_FOLDER_NAME;
+  }
+
+  /** Merges a library into the current one without storing it; undefined (with a message) when that is refused. */
+  private merge(source: IntervalTimerLibrary): Merge | undefined {
+    if (this.busy()) {
+      this.refuse('Wait until syncing has finished, then try again.');
+      return undefined;
+    }
+    const result = mergeLibrary(this.library(), source, this.cloud.profile() ? MAX_PRESETS : Infinity);
+    if (!result.ok) {
+      this.refuse(result.error);
+      return undefined;
+    }
+    return result.merge;
+  }
+
+  /** Stores and shows a merge and queues its changes, together with `extra` storage entries; all of it or nothing. */
+  private applyMerge({ library, newFolders, added }: Merge, extra: StorageEntry[] = []): boolean {
+    const keys = this.keys();
+    const entries: StorageEntry[] = [
+      [keys.folders, JSON.stringify(library.folders)],
+      [keys.presets, JSON.stringify(library.presets)],
+      ...extra,
+    ];
+    const profile = this.cloud.profile();
+    if (profile && added.length > 0) {
+      const changes: Change[] = [
+        ...newFolders.map(folder => ({ type: 'putFolder' as const, folder })),
+        ...added.map(config => ({ type: 'put' as const, config })),
+      ];
+      const ops: PendingOp[] = [...this.readPending(profile), ...changes.map(c => ({ ...c, opId: newId() }))];
+      entries.push([cloudPendingKey(profile), JSON.stringify(ops)]);
+    }
+    if (!this.writeAll(entries)) {
+      return false;
+    }
+    this.library.set(library);
+    return true;
+  }
+
+  private refuse(text: string): false {
+    this.alertService.showAlert({ type: 'danger', text });
+    return false;
   }
 
   /** Refuses (with a message) a folder name that is empty, too long, or used by another folder. */
@@ -522,11 +612,21 @@ export class IntervalTimerConfigService {
       localStorage.setItem(key, value);
       return true;
     } catch {
-      this.alertService.showAlert({
-        type: 'danger',
-        text: "This browser's storage is full, so the change could not be saved. Delete unused presets and try again.",
-      });
-      return false;
+      return this.refuse(STORAGE_FULL);
+    }
+  }
+
+  /** Like `writeStorage` for several keys; when one does not fit, all get their previous values back. */
+  private writeAll(entries: StorageEntry[]): boolean {
+    const previous = entries.map(([key]) => [key, localStorage.getItem(key)] as const);
+    try {
+      entries.forEach(([key, value]) => localStorage.setItem(key, value));
+      return true;
+    } catch {
+      // Everything is removed first, so the previous values are sure to fit again.
+      previous.forEach(([key]) => localStorage.removeItem(key));
+      previous.forEach(([key, value]) => value !== null && localStorage.setItem(key, value));
+      return this.refuse(STORAGE_FULL);
     }
   }
 
@@ -571,6 +671,10 @@ function readJsonArray<T>(key: string): T[] {
   } catch {
     return [];
   }
+}
+
+function skippedNote({ skipped }: Merge): string {
+  return skipped > 0 ? `, skipped ${skipped} already there` : '';
 }
 
 function isStatus(e: unknown, status: number): boolean {

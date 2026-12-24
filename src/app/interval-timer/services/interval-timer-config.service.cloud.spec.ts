@@ -17,6 +17,7 @@ import {
   LOCAL_FOLDERS_KEY,
   LOCAL_PRESETS_KEY,
 } from './cloud-storage';
+import { buildExport } from '../utils/library-transfer';
 import { IntervalTimerConfigService } from './interval-timer-config.service';
 
 const API = 'https://api.example.test';
@@ -408,7 +409,7 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
   it('copies anonymous presets into the profile with new ids, renaming clashes', async () => {
     localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata, emom]));
     const service = createService();
-    await connect(service, { presets: [tabata] });
+    await connect(service, { presets: [{ ...tabata, rounds: 4 }] });
     showAlert.mockClear();
 
     const imported = service.importLocalPresets();
@@ -445,7 +446,7 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
       ]),
     );
     const service = createService();
-    await connect(service, { folders: [{ id: 'f1', name: 'kb' }], presets: [{ ...tabata, id: 'x', folderId: 'f1', name: 'A' }] });
+    await connect(service, { folders: [{ id: 'f1', name: 'kb' }], presets: [{ ...tabata, id: 'x', folderId: 'f1', name: 'A', rounds: 4 }] });
 
     const imported = service.importLocalPresets();
 
@@ -506,6 +507,158 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
     await service.importLocalPresets();
 
     expect(service.configs()).toEqual([]);
+  });
+
+  it('copies only presets the profile does not have yet', async () => {
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata, emom]));
+    const service = createService();
+    await connect(service, { presets: [{ ...tabata, id: 'remote' }] });
+    showAlert.mockClear();
+
+    const copied = service.importLocalPresets();
+    const put = await expectRequest('PUT', '/presets');
+    expect(put.request.body).toEqual({ ...emom, id: expect.any(String) });
+    put.flush({});
+    await copied;
+
+    expect(service.localPresetCount()).toBe(0);
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith({
+      type: 'success',
+      text: 'Copied 1 preset to profile "me", skipped 1 already there.',
+    });
+  });
+
+  it('stops offering presets the profile already has', async () => {
+    localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata]));
+    const service = createService();
+    await connect(service, { presets: [{ ...tabata, id: 'remote' }] });
+    showAlert.mockClear();
+
+    await service.importLocalPresets();
+
+    expect(service.localPresetCount()).toBe(0);
+    expect(JSON.parse(localStorage.getItem(cloudCopiedKey('me'))!)).toEqual(['tabata']);
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith({
+      type: 'info',
+      text: 'Nothing new to copy: profile "me" already has these presets.',
+    });
+  });
+
+  describe('importFile()', () => {
+    const file = () => {
+      const result = buildExport('Legs', [tabata, emom], 'Legs', new Date());
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      const { content } = result.file;
+      return { size: content.length, text: () => Promise.resolve(content) };
+    };
+    const pending = () => JSON.parse(localStorage.getItem(cloudPendingKey('me')) ?? '[]');
+    const fullProfile = () => Array.from({ length: 199 }, (_, i) => ({ ...tabata, id: `p${i}`, name: `P${i}` }));
+
+    it('sends the new folder before its workouts', async () => {
+      const service = createService();
+      await connect(service);
+
+      expect(await service.importFile(file())).toBe(true);
+
+      const putFolder = await expectRequest('PUT', '/folders');
+      expect(putFolder.request.body).toEqual({ id: expect.any(String), name: 'Legs' });
+      const folderId = putFolder.request.body.id;
+      putFolder.flush({});
+      for (const name of ['Tabata', 'EMOM']) {
+        const put = await expectRequest('PUT', '/presets');
+        expect(put.request.body).toEqual(expect.objectContaining({ folderId, name }));
+        put.flush({});
+      }
+      await vi.waitFor(() => expect(service.cloudStatus()).toBe('synced'));
+      expect(pending()).toEqual([]);
+    });
+
+    it('queues an import made offline', async () => {
+      storeConnection('me');
+      const service = createService();
+      (await expectRequest('GET', '/library')).error(new ProgressEvent('error'));
+      await vi.waitFor(() => expect(service.cloudStatus()).toBe('offline'));
+
+      expect(await service.importFile(file())).toBe(true);
+
+      expect(pending().map((op: { type: string }) => op.type)).toEqual(['putFolder', 'put', 'put']);
+      (await expectRequest('PUT', '/folders')).error(new ProgressEvent('error'));
+      await vi.waitFor(() => expect(service.cloudStatus()).toBe('offline'));
+      expect(pending()).toHaveLength(3);
+    });
+
+    it('refuses to import or copy while syncing', async () => {
+      localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata]));
+      storeConnection('me');
+      const service = createService();
+      const library = await expectRequest('GET', '/library');
+      expect(service.busy()).toBe(true);
+
+      expect(await service.importFile(file())).toBe(false);
+      await service.importLocalPresets();
+
+      expect(pending()).toEqual([]);
+      expect(showAlert.mock.calls).toEqual(
+        Array(2).fill([{ type: 'danger', text: 'Wait until syncing has finished, then try again.' }]),
+      );
+      library.flush(libraryBody({}));
+      await vi.waitFor(() => expect(service.busy()).toBe(false));
+    });
+
+    it('refuses when a sync starts while the file is read', async () => {
+      const service = createService();
+      await connect(service);
+      let finishReading: (text: string) => void = () => undefined;
+      const reading = new Promise<string>(resolve => (finishReading = resolve));
+
+      const imported = service.importFile({ size: 1, text: () => reading });
+      const synced = service.sync();
+      finishReading(await file().text());
+
+      expect(await imported).toBe(false);
+      expect(pending()).toEqual([]);
+      (await expectRequest('GET', '/library')).flush(libraryBody({}));
+      await synced;
+    });
+
+    it('refuses to import or copy more than the profile can hold', async () => {
+      localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata, emom]));
+      const service = createService();
+      await connect(service, { presets: fullProfile() });
+      showAlert.mockClear();
+
+      expect(await service.importFile(file())).toBe(false);
+      await service.importLocalPresets();
+
+      expect(service.configs()).toHaveLength(199);
+      expect(pending()).toEqual([]);
+      expect(service.localPresetCount()).toBe(2);
+      expect(showAlert.mock.calls).toEqual(
+        Array(2).fill([{ type: 'danger', text: 'This would exceed the limit of 200 workouts per profile.' }]),
+      );
+    });
+
+    it('changes nothing when the queue of changes does not fit', async () => {
+      const service = createService();
+      await connect(service, { folders: [kb], presets: [emom] });
+      const setItem = Storage.prototype.setItem;
+      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+        if (key === cloudPendingKey('me')) {
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        setItem.call(this, key, value);
+      });
+
+      const imported = await service.importFile(file());
+      spy.mockRestore();
+
+      expect(imported).toBe(false);
+      expect(service.configs()).toEqual([emom]);
+      expect(JSON.parse(localStorage.getItem(cloudPresetsKey('me'))!)).toEqual([emom]);
+      expect(JSON.parse(localStorage.getItem(cloudFoldersKey('me'))!)).toEqual([kb]);
+    });
   });
 });
 
