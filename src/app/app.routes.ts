@@ -6,7 +6,6 @@ import { authRoutes } from './auth/routes/auth-routes';
 import { CalendarComponent } from './calendar/calendar.component';
 import { FleetNavigatorComponent } from './fleet/fleet-navigator.component';
 import { GalleryComponent } from './gallery/gallery.component';
-import { IntervalTimerComponent } from './interval-timer/interval-timer.component';
 import { NewsComponent } from './news/news.component';
 import { TodosComponent } from './todos/todos.component';
 
@@ -18,7 +17,10 @@ export const routes: Routes = [
   { path: 'fleet-navigator', loadComponent: () => FleetNavigatorComponent },
   { path: 'calendar', loadComponent: () => CalendarComponent },
   { path: 'gallery', loadComponent: () => GalleryComponent },
-  { path: 'interval-timer', loadComponent: () => IntervalTimerComponent },
+  {
+    path: 'interval-timer',
+    loadComponent: () => import('./interval-timer/interval-timer.component').then((m) => m.IntervalTimerComponent),
+  },
   { path: 'auth', children: authRoutes, canActivateChild: [authGuard] }
 ];
 

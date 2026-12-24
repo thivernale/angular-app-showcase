@@ -621,6 +621,8 @@ describe('IntervalTimerComponent', () => {
       '#savedConfigs',
       '#newConfigName',
       '#copy-config-link',
+      '#export-config',
+      '#export-folder',
       '#exercises',
       '#videoUrl',
       '#description',
@@ -1481,6 +1483,59 @@ describe('IntervalTimerComponent', () => {
 
       const button = fixture.debugElement.query(By.css('#copy-config-link')).nativeElement;
       expect(button.disabled).toBe(false);
+    });
+  });
+
+  describe('export and import', () => {
+    const button = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(selector);
+    const workout = { id: 'x1', folderId: 'default', name: 'My Workout', rounds: 5, work: 20, rest: 0, playSound: true };
+    let configService: IntervalTimerConfigService;
+
+    beforeEach(() => {
+      configService = TestBed.inject(IntervalTimerConfigService);
+      configService.save(workout);
+      fixture.detectChanges();
+    });
+
+    it('exports the selected workout', () => {
+      const exportPreset = vi.spyOn(configService, 'exportPreset').mockReturnValue(undefined);
+      expect(button('#export-config')!.disabled).toBe(true);
+
+      selectByName('My Workout');
+      fixture.detectChanges();
+      button('#export-config')!.click();
+
+      expect(exportPreset).toHaveBeenCalledExactlyOnceWith('x1');
+    });
+
+    it('hides the export and import buttons while a folder is being chosen', () => {
+      button('#folder-edit-toggle')!.click();
+      fixture.detectChanges();
+
+      expect(button('#export-config')).toBeNull();
+      expect(button('#export-folder')).toBeNull();
+      expect(button('#import-workouts')).toBeNull();
+    });
+
+    it('opens the imported folder and unloads a workout of another folder', async () => {
+      selectByName('My Workout');
+      (component as any).loadSelectedConfig();
+      const { name, rounds, work, rest, playSound } = workout;
+      const text = JSON.stringify({
+        format: 'interval-timer-workouts',
+        version: 1,
+        folder: 'Legs',
+        presets: [{ name, rounds, work, rest, playSound }],
+      });
+
+      await configService.importFile({ size: text.length, text: () => Promise.resolve(text) });
+      fixture.detectChanges();
+      TestBed.tick();
+
+      expect(button('#folder-name')!.textContent).toContain('Legs');
+      expect((component as any).loadedConfig()).toBeUndefined();
+      expect((component as any).selectedConfigId()).toBe('');
     });
   });
 

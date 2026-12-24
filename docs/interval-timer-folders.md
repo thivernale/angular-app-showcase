@@ -24,7 +24,8 @@ categories. The model is the one of a media player's playlists: named groups, ea
 - Nested folders.
 - Manual ordering inside a folder.
 - A move or copy action between folders (may come later as its own control, not inside the folder dropdown).
-- Import/export of presets (a likely later step; ids are designed so an import can always assign new ids).
+- Import/export of presets (added later, see
+  [the import/export design](superpowers/specs/2026-12-24-interval-timer-import-export-design.md)).
 - Migrating existing cloud data: there is none worth keeping.
 
 ## Anti-goals (would make it a failure even if it works)
@@ -116,7 +117,7 @@ filtering by folder happens on the device.
 - Presets whose folder no longer exists are shown in the default folder, so they stay visible and can be deleted.
 - The copy of anonymous presets into a profile keeps their folders: a local folder is matched to a profile folder
   by name (case-insensitive) or created; copies get new ids. A name clash within the same target folder is
-  auto-renamed like any other save (` (2)`, …).
+  auto-renamed like any other save (` (2)`, …); presets the folder already has are skipped.
 
 ### Storage on the device
 - Anonymous: presets keep the `interval-timer-configs` key; folders go under `interval-timer-folders`. On read,

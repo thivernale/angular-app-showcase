@@ -71,7 +71,8 @@ Operating instructions, API reference and limits: [`backend/README.md`](../backe
 - `services/cloud-connection.service.ts`: holds the key and profile, and makes the API calls.
 - `services/interval-timer-config.service.ts`: `configs`, `save`, `load`, `remove` and the folder operations (see
   [`interval-timer-folders.md`](interval-timer-folders.md)), plus `connect`, `disconnect`, `sync`,
-  `importLocalPresets`, `cloudStatus` and `localPresetCount`.
+  `importLocalPresets`, `cloudStatus`, `busy` and `localPresetCount`, and `exportPreset`, `exportOpenFolder` and
+  `importFile` (see [the import/export design](superpowers/specs/2026-12-24-interval-timer-import-export-design.md)).
   - Anonymous presets and folders stay under `interval-timer-configs` and `interval-timer-folders`; a profile's
     device copy lives under `interval-timer-cloud-v2:<profile>` and `interval-timer-cloud-v2-folders:<profile>`, so
     the two never mix. (The keys of the version without folders, `interval-timer-cloud:<profile>` and
@@ -82,11 +83,14 @@ Operating instructions, API reference and limits: [`backend/README.md`](../backe
     message instead of being retried forever.
   - A `401` (revoked key) switches the device back to anonymous mode; unsent changes stay queued for a reconnect.
   - Copying anonymous presets into a profile keeps their folders (matched by name, or created) and gives them new
-    ids; a name clash within the target folder is renamed to `"<name> (2)"`, `"<name> (3)"`, …
+    ids; a name clash within the target folder is renamed to `"<name> (2)"`, `"<name> (3)"`, … Presets the target
+    folder already has are skipped. Nothing is copied when the profile would exceed its preset or folder limit, or
+    while syncing. Importing a file follows the same rules.
   - When browser storage is full, a change is refused with a message rather than shown but not saved.
 - `cloud-sync.component.ts`: "Local only" with a key field and Connect, or "Cloud: <profile> (<key label>)" with
   status, Sync, Disconnect and "Copy N local presets". No browser dialogs. The key label comes from `GET /me` and is
   kept on the device (`interval-timer-cloud-label`); a device connected before that fetches it on its next sync.
+- `workout-transfer.component.ts`: "Export folder" and "Import…". The export of a single workout is next to "Copy Link".
 - Input fields carry `maxlength` matching the API limits.
 
 ## Possible follow-ups

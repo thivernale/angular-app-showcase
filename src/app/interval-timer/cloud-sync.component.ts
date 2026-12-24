@@ -26,7 +26,13 @@ const STATUS_LABELS = {
           </span>
           <span id="cloud-status">{{ statusLabel() }}</span>
           @if (configService.localPresetCount() > 0) {
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="cloud-import" (click)="importLocal()">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="cloud-import"
+              [disabled]="configService.busy()"
+              (click)="importLocal()"
+            >
               Copy {{ configService.localPresetCount() }} local
               {{ configService.localPresetCount() === 1 ? 'preset' : 'presets' }} to this profile
             </button>

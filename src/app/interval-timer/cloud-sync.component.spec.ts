@@ -10,6 +10,7 @@ class FakeConfigService {
   keyLabel = signal<string | null>(null);
   cloudStatus = signal<CloudStatus>('local');
   localPresetCount = signal(0);
+  busy = signal(false);
   connect = vi.fn().mockResolvedValue(true);
   disconnect = vi.fn();
   sync = vi.fn().mockResolvedValue(undefined);
@@ -126,6 +127,13 @@ describe('CloudSyncComponent', () => {
       expect(button.textContent).toContain('Copy 2 local presets');
       button.click();
       expect(service.importLocalPresets).toHaveBeenCalled();
+    });
+
+    it('disables the copy button while connecting or syncing', () => {
+      expect(query<HTMLButtonElement>('#cloud-import')!.disabled).toBe(false);
+      service.busy.set(true);
+      fixture.detectChanges();
+      expect(query<HTMLButtonElement>('#cloud-import')!.disabled).toBe(true);
     });
 
     it('hides the copy button when there is nothing to copy', () => {

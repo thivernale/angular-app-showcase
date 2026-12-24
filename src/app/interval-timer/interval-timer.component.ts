@@ -18,9 +18,11 @@ import { IntervalTimerConfigService } from './services/interval-timer-config.ser
 import { DEFAULT_FOLDER_ID, PRESET_LIMITS } from './types/interval-timer-config.interface';
 import { YouTubePlayerService } from './services/youtube-player.service';
 import { playBeep } from './utils/beep';
+import { downloadFile } from './utils/download';
 import { newId } from './utils/library';
 import { extractYouTubeStartSeconds, extractYouTubeVideoId } from './utils/youtube';
 import { YouTubePlayerHandle } from './utils/youtube-player';
+import { WorkoutTransferComponent } from './workout-transfer.component';
 
 const DEFAULT_SETTINGS: Readonly<{
   rounds: number;
@@ -44,7 +46,7 @@ const DEFAULT_SETTINGS: Readonly<{
 
 @Component({
   selector: 'app-interval-timer',
-  imports: [FormsModule, NgClass, NgTemplateOutlet, CloudSyncComponent],
+  imports: [FormsModule, NgClass, NgTemplateOutlet, CloudSyncComponent, WorkoutTransferComponent],
   template: `
     @let active = isTimerActive();
     @let started = sessionActive();
@@ -280,6 +282,14 @@ const DEFAULT_SETTINGS: Readonly<{
                 >
                   Copy Link
                 </button>
+                <button
+                  class="btn btn-sm btn-outline-secondary"
+                  id="export-config"
+                  (click)="exportSelectedConfig()"
+                  [disabled]="!selectedConfigId()"
+                >
+                  Export
+                </button>
                 <input
                   type="text"
                   class="form-control form-control-sm w-auto"
@@ -299,6 +309,7 @@ const DEFAULT_SETTINGS: Readonly<{
                   </button>
                 }
               </div>
+              <app-workout-transfer class="w-100" />
             }
             <app-cloud-sync />
           </div>
@@ -663,6 +674,13 @@ export class IntervalTimerComponent {
     const url = `${location.origin}${location.pathname}?config=${encodeURIComponent(this.selectedConfigId())}`;
     await navigator.clipboard.writeText(url);
     this.alertService.showAlert({ type: 'success', text: 'Link copied!' });
+  }
+
+  protected exportSelectedConfig(): void {
+    const file = this.configService.exportPreset(this.selectedConfigId());
+    if (file) {
+      downloadFile(file);
+    }
   }
 
   private generateDefaultName(): string {
