@@ -7,6 +7,6 @@ export function downloadFile({ name, content }: ExportFile): void {
   link.href = url;
   link.download = name;
   link.click();
-  // Revoking right away can cancel the download in some browsers.
-  setTimeout(() => URL.revokeObjectURL(url));
+  // Some browsers start the download late; revoking the URL before that would cancel it.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

@@ -576,9 +576,11 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
     });
 
     it('queues an import made offline', async () => {
-      storeConnection('me');
       const service = createService();
+      await connect(service);
+      const synced = service.sync();
       (await expectRequest('GET', '/library')).error(new ProgressEvent('error'));
+      await synced;
       await vi.waitFor(() => expect(service.cloudStatus()).toBe('offline'));
 
       expect(await service.importFile(file())).toBe(true);
@@ -605,6 +607,61 @@ describe('IntervalTimerConfigService (cloud mode)', () => {
       );
       library.flush(libraryBody({}));
       await vi.waitFor(() => expect(service.busy()).toBe(false));
+    });
+
+    it('refuses to import or copy into a profile that was never loaded on this device', async () => {
+      localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify([tabata]));
+      const service = createService();
+      const connected = service.connect(KEY);
+      (await expectRequest('GET', '/me')).flush({ profile: 'me', label: 'laptop' });
+      (await expectRequest('GET', '/library')).flush({}, { status: 503, statusText: 'Unavailable' });
+      await connected;
+      expect(service.cloudStatus()).toBe('offline');
+      showAlert.mockClear();
+
+      expect(await service.importFile(file())).toBe(false);
+      await service.importLocalPresets();
+
+      expect(pending()).toEqual([]);
+      expect(service.localPresetCount()).toBe(1);
+      expect(showAlert.mock.calls).toEqual(
+        Array(2).fill([
+          {
+            type: 'danger',
+            text: 'This profile has not been loaded on this device yet. Click Sync, then try again.',
+          },
+        ]),
+      );
+    });
+
+    it('needs the profile to be loaded again after disconnecting', async () => {
+      const service = createService();
+      await connect(service);
+      service.disconnect();
+      const connected = service.connect(KEY);
+      (await expectRequest('GET', '/me')).flush({ profile: 'me', label: 'laptop' });
+      (await expectRequest('GET', '/library')).flush({}, { status: 503, statusText: 'Unavailable' });
+      await connected;
+
+      expect(await service.importFile(file())).toBe(false);
+      expect(pending()).toEqual([]);
+    });
+
+    it('stays busy when a save finishes while a sync is still loading the library', async () => {
+      const service = createService();
+      await connect(service);
+      service.save(tabata);
+      const put = await expectRequest('PUT', '/presets');
+      const synced = service.sync();
+      put.flush({});
+      const library = await expectRequest('GET', '/library');
+
+      expect(service.busy()).toBe(true);
+      expect(await service.importFile(file())).toBe(false);
+
+      library.flush(libraryBody({ presets: [tabata] }));
+      await synced;
+      expect(service.busy()).toBe(false);
     });
 
     it('refuses when a sync starts while the file is read', async () => {

@@ -85,7 +85,8 @@ Operating instructions, API reference and limits: [`backend/README.md`](../backe
   - Copying anonymous presets into a profile keeps their folders (matched by name, or created) and gives them new
     ids; a name clash within the target folder is renamed to `"<name> (2)"`, `"<name> (3)"`, … Presets the target
     folder already has are skipped. Nothing is copied when the profile would exceed its preset or folder limit, or
-    while syncing. Importing a file follows the same rules.
+    while syncing, or before the profile was loaded once on this device (`interval-timer-cloud-v2-loaded:<profile>`).
+    Importing a file follows the same rules.
   - When browser storage is full, a change is refused with a message rather than shown but not saved.
 - `cloud-sync.component.ts`: "Local only" with a key field and Connect, or "Cloud: <profile> (<key label>)" with
   status, Sync, Disconnect and "Copy N local presets". No browser dialogs. The key label comes from `GET /me` and is

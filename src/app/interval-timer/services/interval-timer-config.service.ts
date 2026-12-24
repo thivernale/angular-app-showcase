@@ -20,6 +20,7 @@ import {
   cloudPresetsKey,
   legacyCloudKeys,
   cloudCopiedKey,
+  cloudLoadedKey,
   cloudPendingKey,
   LOCAL_FOLDERS_KEY,
   LOCAL_OPEN_FOLDER_KEY,
@@ -98,7 +99,11 @@ export class IntervalTimerConfigService {
   private readonly statusSignal = signal<CloudStatus>(this.cloud.connected() ? 'syncing' : 'local');
   readonly cloudStatus = this.statusSignal.asReadonly();
   /** Connecting or syncing: the list may be incomplete, so nothing can be merged into it. */
-  readonly busy = computed(() => ['connecting', 'syncing'].includes(this.statusSignal()));
+  readonly busy = computed(
+    () => this.runningSyncs() > 0 || ['connecting', 'syncing'].includes(this.statusSignal()),
+  );
+  /** Counted apart from the status, which a finished save sets to `synced` even while a sync is loading. */
+  private readonly runningSyncs = signal(0);
 
   /** Anonymous presets on this device that can be copied into the connected profile and were not copied yet. */
   private readonly localPresetCountSignal = signal(this.countUncopied(this.cloud.profile()));
@@ -279,6 +284,7 @@ export class IntervalTimerConfigService {
       return;
     }
     this.statusSignal.set('syncing');
+    this.runningSyncs.update(n => n + 1);
     try {
       const remote = await this.serialize(async () => {
         if (this.cloud.label() === null) {
@@ -299,9 +305,12 @@ export class IntervalTimerConfigService {
       this.library.set(library);
       this.persistFolders(library.folders);
       this.persistPresets(library.presets);
+      this.writeStorage(cloudLoadedKey(profile), 'true');
       this.statusSignal.set('synced');
     } catch (e) {
       this.handleFailure(e, profile, false);
+    } finally {
+      this.runningSyncs.update(n => n - 1);
     }
   }
 
@@ -421,7 +430,13 @@ export class IntervalTimerConfigService {
       this.refuse('Wait until syncing has finished, then try again.');
       return undefined;
     }
-    const result = mergeLibrary(this.library(), source, this.cloud.profile() ? MAX_PRESETS : Infinity);
+    const profile = this.cloud.profile();
+    if (profile && localStorage.getItem(cloudLoadedKey(profile)) === null) {
+      // Merging into an incomplete list would duplicate folders and presets the profile already has.
+      this.refuse('This profile has not been loaded on this device yet. Click Sync, then try again.');
+      return undefined;
+    }
+    const result = mergeLibrary(this.library(), source, profile ? MAX_PRESETS : Infinity);
     if (!result.ok) {
       this.refuse(result.error);
       return undefined;
@@ -558,6 +573,7 @@ export class IntervalTimerConfigService {
     this.cloud.clearConnection();
     localStorage.removeItem(cloudPresetsKey(profile));
     localStorage.removeItem(cloudFoldersKey(profile));
+    localStorage.removeItem(cloudLoadedKey(profile));
     removeLegacyKeys(profile);
     this.statusSignal.set('local');
     this.localPresetCountSignal.set(0);

@@ -29,6 +29,8 @@ export const cloudFoldersKey = (profile: string) => `interval-timer-cloud-v2-fol
 export const cloudPendingKey = (profile: string) => `interval-timer-cloud-v2-pending:${profile}`;
 /** Ids of the anonymous presets already copied into a profile, so they are not offered again. */
 export const cloudCopiedKey = (profile: string) => `interval-timer-cloud-v2-copied:${profile}`;
+/** Set once a profile's library was loaded on this device; until then the device copy may lack presets. */
+export const cloudLoadedKey = (profile: string) => `interval-timer-cloud-v2-loaded:${profile}`;
 /** Folder last opened for a profile on this device. */
 export const cloudOpenFolderKey = (profile: string) => `interval-timer-open-folder:${profile}`;
 /** Keys of the version without folders, removed when found. */
