@@ -12,6 +12,10 @@ export const DEFAULT_FOLDER_ID = 'default';
 export const DEFAULT_FOLDER_NAME = 'My workouts';
 /** Folders per storage, not counting the default folder (matches the cloud storage API). */
 export const MAX_FOLDERS = 50;
+/** Presets per cloud profile (matches the cloud storage API); browser-only storage has no such limit. */
+export const MAX_PRESETS = 200;
+/** Largest rounds, work, rest or intro value the cloud storage API accepts. */
+export const MAX_NUMBER = 100_000;
 
 export interface IntervalTimerConfig {
   /** Generated on the device; names may repeat across folders. */
